@@ -1482,6 +1482,30 @@ def part_followups(base):
           and "fix delivery" in told[0]["payload"]["text"] and not any(i["ref"] == told[0]["id"] for i in notifier.due_items(k, clock[0] + 3 * D))
           and pending and k.store.get(pending[0]["id"])["state"] == "withdrawn", told[0]["payload"]["text"])
 
+    report([("new", "high", datetime.fromtimestamp(clear_at - 2 * D, UTC).isoformat())], clear_at)
+    notifier.health_followup(k, clear_at)
+    pending = next(n for n in k.store.query("notice", state="scheduled")
+                   if n["payload"].get("topic") == notifier.HEALTH_TOPIC)
+    original_job = host.cron.job
+    host.cron.job = lambda key: {"id": "health", "enabled": True, "no_agent": False} if key == "health" else original_job(key)
+    result = notifier.health_followup(k, clear_at + 1)
+    check("F7 health wording job withdraws pending raw follow-up", result == 0 and k.store.get(pending["id"])["state"] == "withdrawn")
+    host.cron.job = original_job
+
+    original_check = health.check
+    health.check = lambda adapter, now: [invariants.item("retry", "high", 1, 0, "broken", fix="fix it")]
+    try:
+        adapter = SimpleNamespace(home=home, faults=[])
+        health.write(home, {"invariants": [], "alert_fingerprint": health.fingerprint([])})
+        first = health.run(adapter=adapter, now=clear_at)
+        early = health.run(adapter=adapter, now=clear_at + D - 1)
+        retry = health.run(adapter=adapter, now=clear_at + D)
+        again = health.run(adapter=adapter, now=clear_at + D + 1)
+        check("F7 health wording retries aged problems daily and suppresses intermediate wakes",
+              bool(first) and not early and bool(retry) and not again)
+    finally:
+        health.check = original_check
+
     # Memory receipts say why, and whether a staged write can still be approved.
     full = json.dumps({"success": False, "error": "Memory at 2,190/2,200 chars; adding this entry would exceed the limit by 50 chars.", "usage": "2,190/2,200", "current_entries": ["x"]})
     results = {"full": memory_result(full), "bad": memory_result('{"success": false, "error": "Missing required target."}'),

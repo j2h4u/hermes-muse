@@ -24,7 +24,9 @@ Health keeps the independent diagnostic check but sends changed alerts to an age
 user-facing wording; unchanged alerts suppress the agent wake. Refreshing an existing health job
 updates only its no-agent setting without replacing its ID or user settings. Other existing jobs keep
 their no-agent setting. This preserves
-the deployed fix for raw diagnostic reports. The companion dispatch reference also specifies the
+the deployed fix for raw diagnostic reports. Aged health problems go through the same wording agent
+once a day, so it can retry a missed explanation and suppress one already present in the conversation;
+the raw follow-up remains a fallback when the health job is unavailable. The companion dispatch reference also specifies the
 native delegation ID used for durable status checks. Reassess both changes on upstream updates.
 
 Store reads outside a write use a separate read-only snapshot, so they do not reserve the writer

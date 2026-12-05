@@ -129,7 +129,11 @@ def run(home=None, *, now=None, adapter=None):
               "level": inv.worst(*(f["level"] for f in items)), "alert_fingerprint": fingerprint(items),
               "invariants": items, "faults": list(adapter.faults)}
     changed = report["alert_fingerprint"] != old.get("alert_fingerprint", fingerprint([]))
-    text = message(report) if changed else ""
+    followup_at = old.get("followup_at", 0)
+    overdue = any(f["level"] in ALERT and datetime.fromisoformat(f["first_seen"]).timestamp() <= now - 86400 for f in items)
+    followup = overdue and now - followup_at >= 86400
+    report["followup_at"] = now if followup else followup_at
+    text = message(report) if changed or followup else ""
     write(adapter.home, report)
     return text
 
