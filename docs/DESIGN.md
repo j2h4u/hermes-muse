@@ -277,7 +277,9 @@ plus invariants over the Store, deliveries, Muse's own tool results (`muse_manag
 belongs to the host and the user's tools), jobs, the main session (`main_session`) and the plugin load (`plugin_load`). Each health item has an id, level
 (`ok/low/medium/high`), detail, evidence and fix. Alerts never use the Notifier; they reach the user through the
 main-session injection, the Dashboard and Desktop page, and a health job that asks an agent to phrase changed alerts.
-Unchanged alerts do not wake the agent. An optional `health_deliver` route adds a second target for the same message.
+Unchanged alerts do not wake the agent until an incident has remained open for a day. A follow-up waits for the
+wording run's result: failed delivery retries on the next check, while queued, suppressed or unknown outcomes
+wait until the next daily reminder. An optional `health_deliver` route adds a second target for the same message.
 Health itself writes only that file. So that a problem does not end there, a medium or high item still open after a day is
 turned by a kernel tick step (`notifier.health_followup`, reading `health.json`) into one notice for the main session,
 once per incident and withdrawn if it clears before delivery; the weekly digest lists every open item.

@@ -115,7 +115,24 @@ def write(home, report):
     os.replace(temporary, target)
 
 
-def run(home=None, *, now=None, adapter=None):
+def followup_state(adapter, old, now):
+    """Reconcile the exact wording run before starting another follow-up."""
+    at, pending = old.get("followup_at", 0), old.get("followup_pending")
+    if not pending:
+        return at, None
+    run = (adapter.cron.outcome(pending["job_id"], pending["execution_id"])
+           if pending.get("job_id") and pending.get("execution_id") else None)
+    outcome = (run or {}).get("delivery_outcome")
+    if outcome in ("failed", "not_configured") or (run and run["status"] == "failed"):
+        return at, None
+    if run and run["status"] == "completed" and outcome == "delivered":
+        return pending["at"], None
+    if now - pending["at"] >= 86400:
+        return pending["at"], None  # unknown outcome: retain the normal daily reminder cadence
+    return at, pending
+
+
+def run(home=None, *, now=None, adapter=None, cron_run=False):
     """One health pass: write health.json; return the alert message (empty when nothing changed)."""
     from ..host import HostAdapter
     adapter = adapter or HostAdapter(home)
@@ -129,10 +146,17 @@ def run(home=None, *, now=None, adapter=None):
               "level": inv.worst(*(f["level"] for f in items)), "alert_fingerprint": fingerprint(items),
               "invariants": items, "faults": list(adapter.faults)}
     changed = report["alert_fingerprint"] != old.get("alert_fingerprint", fingerprint([]))
-    followup_at = old.get("followup_at", 0)
+    followup_at, pending = followup_state(adapter, old, now)
     overdue = any(f["level"] in ALERT and datetime.fromisoformat(f["first_seen"]).timestamp() <= now - 86400 for f in items)
-    followup = overdue and now - followup_at >= 86400
-    report["followup_at"] = now if followup else followup_at
+    followup = cron_run and overdue and not pending and now - followup_at >= 86400
+    if followup:
+        job = adapter.cron.job("health")
+        run = adapter.cron.script_execution(job["id"]) if job else None
+        pending = {"job_id": job["id"], "execution_id": run["execution_id"], "at": now} if (
+            run and run["status"] in ("claimed", "running")) else {"job_id": "", "execution_id": "", "at": now}
+    report["followup_at"] = followup_at
+    if pending:
+        report["followup_pending"] = pending
     text = message(report) if changed or followup else ""
     write(adapter.home, report)
     return text

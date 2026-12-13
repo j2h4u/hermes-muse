@@ -1551,14 +1551,39 @@ def part_followups(base):
     original_check = health.check
     health.check = lambda adapter, now: [invariants.item("retry", "high", 1, 0, "broken", fix="fix it")]
     try:
-        adapter = SimpleNamespace(home=home, faults=[])
+        runs = {"current": {"execution_id": "one", "status": "running", "delivery_outcome": None}}
+        cron = SimpleNamespace(job=lambda key: {"id": "health"},
+                               outcome=lambda job, execution_id=None: runs.get(execution_id or "current"),
+                               script_execution=lambda job: runs.get("current"))
+        adapter = SimpleNamespace(home=home, faults=[], cron=cron)
         health.write(home, {"invariants": [], "alert_fingerprint": health.fingerprint([])})
         first = health.run(adapter=adapter, now=clear_at)
         early = health.run(adapter=adapter, now=clear_at + D - 1)
-        retry = health.run(adapter=adapter, now=clear_at + D)
-        again = health.run(adapter=adapter, now=clear_at + D + 1)
-        check("F7 health wording retries aged problems daily and suppresses intermediate wakes",
-              bool(first) and not early and bool(retry) and not again)
+        retry = health.run(adapter=adapter, now=clear_at + D, cron_run=True)
+        runs["one"] = {"execution_id": "one", "status": "completed", "delivery_outcome": "queued"}
+        queued = health.run(adapter=adapter, now=clear_at + D + 1)
+        runs["one"]["delivery_outcome"] = "failed"
+        runs["current"] = {"execution_id": "two", "status": "running", "delivery_outcome": None}
+        failed_retry = health.run(adapter=adapter, now=clear_at + D + 2, cron_run=True)
+        runs["two"] = {"execution_id": "two", "status": "completed", "delivery_outcome": "suppressed"}
+        silent = health.run(adapter=adapter, now=clear_at + D + 3)
+        check("F7 health wording waits for delivery, retries failure, and keeps uncertain results quiet",
+              bool(first) and not early and bool(retry) and not queued and bool(failed_retry) and not silent
+              and health.load(home)["followup_pending"]["execution_id"] == "two")
+        manual = health.run(adapter=adapter, now=clear_at + 2 * D + 2)
+        runs["current"] = {"execution_id": "three", "status": "running", "delivery_outcome": None}
+        daily = health.run(adapter=adapter, now=clear_at + 2 * D + 3, cron_run=True)
+        runs["three"] = {"execution_id": "three", "status": "completed", "delivery_outcome": "delivered"}
+        delivered = health.run(adapter=adapter, now=clear_at + 2 * D + 4)
+        check("F7 manual health does not send a follow-up; uncertain outcomes expire and delivered starts cooldown",
+              not manual and bool(daily) and not delivered and health.load(home)["followup_at"] == clear_at + 2 * D + 3)
+        health.write(home, {**health.load(home), "followup_at": 0,
+                            "followup_pending": {"job_id": "health", "execution_id": "missing", "at": clear_at}})
+        missing = health.run(adapter=adapter, now=clear_at + D, cron_run=True)
+        check("F7 missing execution returns to daily reminders", bool(missing))
+        runs["three"] = {"execution_id": "three", "status": "failed", "delivery_outcome": "delivered"}
+        error_notice = health.run(adapter=adapter, now=clear_at + D + 1, cron_run=True)
+        check("F7 delivered failure notice does not count as a delivered health report", bool(error_notice))
     finally:
         health.check = original_check
 

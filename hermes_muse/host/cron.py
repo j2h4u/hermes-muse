@@ -213,6 +213,15 @@ class Cron(Part):
             row = get_execution(execution_id) if execution_id else latest_execution(job_id)
         return shape(row) if row and row["job_id"] == job_id else None
 
+    @tolerant(lambda: None)
+    def script_execution(self, job_id):
+        """Identify the parent scheduler's sole running execution for this job, if unambiguous."""
+        from cron.executions import list_executions
+        with self.scope():
+            rows = list_executions(job_id=job_id, limit=500)
+        matches = [row for row in rows if row["status"] == "running" and row["pid"] == os.getppid()]
+        return shape(matches[0]) if len(matches) == 1 else None
+
     @tolerant(list)
     def executions(self, since):
         """Executions of owned jobs claimed after `since`, newest first per job."""

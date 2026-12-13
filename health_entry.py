@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hermes_muse.health import run
 
 if __name__ == "__main__":
-    text = run(MUSE_HOME)  # noqa: F821 - injected by the launcher
+    text = run(MUSE_HOME, cron_run=True)  # noqa: F821 - injected by the launcher
     if text:
         print(text)
     else:
