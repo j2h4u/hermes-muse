@@ -87,7 +87,8 @@ def main():
         (home / "workspace").mkdir(parents=True)
         (home / "config.yaml").write_text("timezone: UTC\nplugins:\n  enabled: [hermes-muse]\n  entries:\n"
                                           "    hermes-muse:\n      settings: {health_deliver: telegram}\n")
-        os.environ.update(HERMES_HOME=str(home), HERMES_IGNORE_USER_CONFIG="1")
+        os.environ["HERMES_HOME"] = str(home)
+        os.environ.pop("HERMES_IGNORE_USER_CONFIG", None)  # the isolated profile's config is the test input
         gone = base / "gone"
         gone.mkdir()
         cleanup.callback(os.chdir, os.getcwd())
@@ -109,9 +110,12 @@ def main():
                 db.execute("INSERT INTO messages (session_id, role, content, timestamp, tool_name) "
                            "VALUES ('local-run','tool',?,?,?)", (content, time.time(), tool))
         with profile_scope(home):
-            finish(job["id"], "failed")
+            execution_id = finish(job["id"], "failed")
             from cron.jobs import update_job
             update_job(job["id"], {"last_delivery_error": "bot_relay.deliver refused: invalid_params field=cwd"})
+        execution = host.cron.outcome(job["id"], execution_id)
+        with closing(sqlite3.connect(home / "state.db")) as db, db:
+            db.execute("UPDATE sessions SET started_at=? WHERE id='local-run'", (execution["start"],))
         now = time.time()
         store = seed_store(home, now, host)
         db_file = store.path
@@ -210,7 +214,8 @@ def main():
               and "hermes-muse:companion" in cron_job["skills"] and "[SILENT]" in cron_job["prompt"], cron_job["id"])
         check("health migration preserves job settings",
               all(cron_job.get(field) == legacy.get(field) for field in
-                  ("id", "schedule", "deliver", "enabled", "model", "provider", "reasoning")), cron_job["id"])
+                  ("id", "schedule", "enabled", "model", "provider", "reasoning"))
+              and cron_job["deliver"] == legacy["deliver"] + ",telegram", cron_job["id"])
         launcher = home / "scripts" / "hermes-muse" / "hermes-muse-health.py"
         ran = subprocess.run([sys.executable, str(launcher)], cwd=base, capture_output=True, text=True,
                              env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
