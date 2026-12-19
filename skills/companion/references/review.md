@@ -6,6 +6,9 @@ exchange includes all assistant messages plus the preceding user message and res
 When an excerpt omits text, read the original through the packet: review reads include the user and
 all assistant messages up to the next user turn. Missing excerpts are not evidence of missing work.
 Unretried tool failures are additional hints.
+To verify a claim or a promised later action, read the session's tool calls and outputs with `session_search`
+(`role_filter` tool); the Telegram topic catalog from `list_topics` can be many hours stale and proves neither
+presence nor deletion.
 
 The model judges each pick:
 - `agent_gap`: the assistant fell short. It claimed work it did not do, dropped a failure, or missed what the user meant. This opens a finding for 14 days.
